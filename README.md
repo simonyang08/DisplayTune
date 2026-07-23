@@ -1,6 +1,7 @@
 # DisplayTune
 
-[English](README.en.md) · [文档目录](docs/index.md) · [兼容性](docs/monitor-compatibility.md) ·
+[**简体中文**](README.md) · [English](README.en.md) · [文档目录](docs/index.md) ·
+[兼容性](docs/monitor-compatibility.md) ·
 [问题排查](docs/troubleshooting.md)
 
 DisplayTune 是一个面向 macOS 13 及以上版本的 SwiftUI 菜单栏显示器工具，聚焦外接显示器
