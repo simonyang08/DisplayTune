@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Show toolchain
+        run: |
+          sw_vers
+          swift --version
+
+      - name: Run checks
+        run: ./scripts/check.sh
+
+      - name: Build app bundle
+        run: ./scripts/build-app.sh
+
+      - name: Verify app signature
+        run: codesign --verify --deep --strict --verbose=2 dist/DisplayTune.app
+
+      - name: Verify bundle metadata
+        run: |
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/DisplayTune.app/Contents/Info.plist)" = "0.7.1"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/DisplayTune.app/Contents/Info.plist)" = "12"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' dist/DisplayTune.app/Contents/Info.plist)" = "13.0"

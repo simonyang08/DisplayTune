@@ -1,0 +1,117 @@
+name: 显示器兼容性报告
+description: 提交 EDID、DDC/VCP、连接链路和 OSD 实测数据
+title: "[Monitor] 品牌 型号 / 连接方式"
+labels: []
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        每种输入、扩展坞和固件都可能产生不同结果。请按当前实测填写，不要根据 OSD 菜单猜测 VCP。
+
+  - type: input
+    id: mac
+    attributes:
+      label: Mac 型号与芯片
+      placeholder: Mac mini M2 Pro
+    validations:
+      required: true
+
+  - type: input
+    id: macos
+    attributes:
+      label: macOS 版本
+      placeholder: macOS 15.x
+    validations:
+      required: true
+
+  - type: input
+    id: monitor
+    attributes:
+      label: 显示器完整型号
+      placeholder: Dell U2720Q
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: 固件与当前输入
+      placeholder: Firmware M2T105, USB-C input
+
+  - type: textarea
+    id: connection
+    attributes:
+      label: 完整连接链路
+      placeholder: Mac → USB-C cable → monitor（直连）
+    validations:
+      required: true
+
+  - type: input
+    id: edid
+    attributes:
+      label: EDID VID/PID
+      placeholder: DEL / 0x10AC, PID 0x41B7
+    validations:
+      required: true
+
+  - type: textarea
+    id: mode
+    attributes:
+      label: 分辨率与刷新率
+      description: 当前逻辑分辨率、像素渲染尺寸、HiDPI、刷新率、HDR
+      placeholder: 2560×1440, renders 5120×2880, HiDPI, 60 Hz, HDR off
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mapping
+    attributes:
+      label: DDC 映射状态
+      options:
+        - IORegistry 精确匹配
+        - 单显示器安全回退
+        - 多显示器映射不明确
+        - 未找到 DDC 通道
+        - 当前系统没有可用 DDC 运行时
+    validations:
+      required: true
+
+  - type: textarea
+    id: vcp
+    attributes:
+      label: VCP 独立读取结果
+      description: 分别填写 0x10、0x12、0x16、0x18、0x1A 的可读性和返回最大值
+      placeholder: |
+        0x10 Brightness: current 60, max 100
+        0x12 Contrast: current 75, max 100
+        0x16 Red Gain: unsupported
+        0x18 Green Gain: unsupported
+        0x1A Blue Gain: unsupported
+    validations:
+      required: true
+
+  - type: textarea
+    id: osd
+    attributes:
+      label: OSD 设置
+      description: 色彩模式、白点、Gamma、HDR、局部调光、低蓝光、DDC/CI 开关
+    validations:
+      required: true
+
+  - type: textarea
+    id: sources
+    attributes:
+      label: 额外证据
+      description: capabilities dump、厂商手册或公开数据库链接；没有可留空
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 数据确认
+      options:
+        - label: 数据来自当前硬件的实际读取，而不是根据型号猜测。
+          required: true
+        - label: 截图和日志不包含序列号、桌面文件、聊天、用户名或个人路径。
+          required: true

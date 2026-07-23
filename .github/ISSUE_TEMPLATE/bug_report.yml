@@ -1,0 +1,111 @@
+name: Bug 报告
+description: 报告可复现的软件、显示器控制或色彩问题
+title: "[Bug] "
+labels: []
+assignees: []
+
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢报告。请先搜索现有 issue，并删除或遮挡序列号、用户名、桌面和文件路径。
+        安全漏洞请使用仓库 Security 页的私密报告，不要填写此模板。
+
+  - type: input
+    id: version
+    attributes:
+      label: DisplayTune 版本
+      description: 例如 0.7.1 (Build 12)
+      placeholder: 0.7.1 (Build 12)
+    validations:
+      required: true
+
+  - type: input
+    id: mac
+    attributes:
+      label: Mac 与 macOS
+      description: Mac 型号、Apple Silicon/Intel、macOS 完整版本
+      placeholder: MacBook Pro M3 Pro, macOS 15.x
+    validations:
+      required: true
+
+  - type: input
+    id: monitor
+    attributes:
+      label: 显示器
+      description: 品牌、完整型号、固件和输入
+      placeholder: ViewSonic VG2481-4K, DisplayPort
+    validations:
+      required: true
+
+  - type: textarea
+    id: connection
+    attributes:
+      label: 连接链路
+      description: 写明线材、扩展坞、KVM、转接器和连接顺序；直连也请注明
+      placeholder: Mac → Thunderbolt dock → DisplayPort cable → monitor
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开……
+        2. 选择……
+        3. 点击……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: display_state
+    attributes:
+      label: 显示状态
+      description: VID/PID、逻辑/像素分辨率、刷新率、HiDPI、HDR
+      placeholder: VID 0x5A63, PID 0x453F, 2560×1440 HiDPI, 60 Hz, HDR off
+
+  - type: textarea
+    id: ddc
+    attributes:
+      label: DDC 状态
+      description: 映射状态，以及亮度/对比度/R/G/B 五项分别是否可读
+      placeholder: IORegistry 精确匹配；10=可读，12=可读，16/18/1A=不可读
+
+  - type: textarea
+    id: osd
+    attributes:
+      label: OSD 与色彩设置
+      description: 模式、色温、Gamma、HDR、局部调光、低蓝光等
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 其他信息
+      description: 可粘贴必要日志。上传截图前请裁剪并检查隐私。
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: 提交确认
+      options:
+        - label: 我已搜索现有 issue。
+          required: true
+        - label: 我没有公开序列号、个人路径、桌面或其他隐私信息。
+          required: true
+        - label: 这不是需要私密披露的安全漏洞。
+          required: true
