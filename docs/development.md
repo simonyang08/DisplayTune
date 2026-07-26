@@ -7,6 +7,7 @@
 - macOS 13 或更高版本
 - Xcode Command Line Tools
 - Swift 6
+- 完整 Xcode（仅 iOS TrueDepth 配套应用需要）
 - 可选：支持 DDC/CI 的外接显示器
 - 可选：ArgyllCMS 与实体校色仪
 
@@ -27,6 +28,8 @@ make clean       # 清理 SwiftPM 与 dist
 ```bash
 swift run DisplayTuneCoreChecks
 swift run DisplayTuneICCChecks
+swift run DisplayTuneCameraChecks
+./scripts/check-ios-companion.sh
 swift build -Xswiftc -warnings-as-errors
 ```
 
@@ -39,8 +42,13 @@ DisplayTune/
 │   ├── DisplayTune/
 │   ├── DisplayTuneCore/
 │   ├── DisplayTuneColorProfiles/
+│   ├── DisplayTuneCameraProtocol/
 │   ├── DisplayTuneCoreChecks/
-│   └── DisplayTuneICCChecks/
+│   ├── DisplayTuneICCChecks/
+│   └── DisplayTuneCameraChecks/
+├── iOSCompanion/
+│   ├── DisplayTuneCamera.xcodeproj/
+│   └── DisplayTuneCamera/
 ├── docs/
 ├── scripts/
 └── .github/
@@ -61,6 +69,31 @@ DisplayTune/
 - 耗时硬件读取应离开主线程。
 - 多显示器切换时要取消或恢复未完成的视觉会话。
 - 新按钮要在不可用时显示明确原因，而不是静默失败。
+
+## 修改 iPhone 摄像头匹配
+
+跨平台模型、矩阵解算和 Multipeer 消息位于
+[`DisplayTuneCameraProtocol`](../Sources/DisplayTuneCameraProtocol/)。macOS 与 iOS 必须
+使用同一组协议源码，避免消息枚举和 JSON 结构漂移。
+
+修改时至少验证：
+
+```bash
+swift run DisplayTuneCameraChecks
+./scripts/check-ios-companion.sh
+```
+
+`check-ios-companion.sh` 在只有 Command Line Tools 时执行 Swift 语法、plist、pbxproj 和
+共享 scheme 检查；检测到完整 Xcode 时还会构建 iOS Simulator target。TrueDepth 深度、
+相机权限、本地网络权限和真机签名仍必须在实体 iPhone 上验证。
+
+新增相机字段时：
+
+1. 保持 `CameraPeerMessage` 向后兼容，或明确提升协议/应用版本。
+2. 不发送或持久化完整照片和视频。
+3. 采样必须包含质量判定，不能静默接受过曝或高噪声数据。
+4. ICC 修正必须继续通过 `ColorSyncProfileVerify`。
+5. 保存路径必须保留取消、窗口关闭和倒计时回滚。
 
 ## 添加显示器策略
 
@@ -165,8 +198,10 @@ codesign --verify --deep --strict --verbose=2 dist/DisplayTune.app
 4. 测试分辨率 15 秒回滚。
 5. 测试 DDC 映射歧义时禁止写入。
 6. 测试视觉会话取消和应用退出恢复。
-7. 使用 Developer ID 签名、公证并 stapling。
-8. 生成校验和并发布 GitHub Release。
-9. 明确标注已验证 macOS、芯片和显示器。
+7. 测试相机校准取消、20 秒 ICC 回滚和可选 DDC 亮度恢复。
+8. 用真机测试 Continuity Camera、TrueDepth、六位码错误和断线重连。
+9. 使用 Developer ID 签名、公证并 stapling。
+10. 生成校验和并发布 GitHub Release。
+11. 明确标注已验证 macOS、iOS、芯片、iPhone 和显示器。
 
 当前仓库只自动验证 ad-hoc 构建，不代表正式发行版已经公证。

@@ -9,6 +9,7 @@
 | 操作系统 | macOS 13 Ventura 或更高版本 |
 | 处理器 | Apple Silicon 已验证；Intel 可编译但 DDC 尚未实机验证 |
 | 开发工具 | Xcode Command Line Tools、Swift 6 |
+| iPhone 配套应用 | iOS 16+；构建、签名和真机安装需要完整 Xcode |
 | 外接显示器 | 使用硬件控制时需要支持 DDC/CI |
 | 校色仪 | 可选；需要实体设备和 ArgyllCMS |
 
@@ -61,8 +62,8 @@ open /Applications/DisplayTune.app
 
 | 变量 | 默认值 | 用途 |
 |---|---|---|
-| `APP_VERSION` | `0.7.1` | `CFBundleShortVersionString` |
-| `APP_BUILD` | `12` | `CFBundleVersion` |
+| `APP_VERSION` | `0.8.0` | `CFBundleShortVersionString` |
+| `APP_BUILD` | `13` | `CFBundleVersion` |
 | `BUNDLE_IDENTIFIER` | `local.superagent.DisplayTune` | 应用 Bundle ID |
 | `MIN_MACOS_VERSION` | `13.0` | 最低系统版本 |
 | `SIGN_IDENTITY` | `-` | `codesign` 身份，`-` 表示 ad-hoc |
@@ -70,8 +71,8 @@ open /Applications/DisplayTune.app
 示例：
 
 ```bash
-APP_VERSION=0.7.1 \
-APP_BUILD=12 \
+APP_VERSION=0.8.0 \
+APP_BUILD=13 \
 BUNDLE_IDENTIFIER=com.example.DisplayTune \
 SIGN_IDENTITY="Developer ID Application: Example Team (TEAMID)" \
 ./scripts/build-app.sh
@@ -82,6 +83,28 @@ SIGN_IDENTITY="Developer ID Application: Example Team (TEAMID)" \
 
 > 更改 Bundle ID 会创建新的偏好设置命名空间。希望保留当前本机配置时，请继续使用原
 > Bundle ID；准备公开发行时，可在发布前确定永久 Bundle ID。
+
+## 安装 iPhone TrueDepth 配套应用
+
+Continuity Camera 模式不需要安装配套应用。只有需要 TrueDepth 距离提示和 iPhone 端
+测量状态界面时，才需要：
+
+```bash
+open iOSCompanion/DisplayTuneCamera.xcodeproj
+```
+
+然后在 Xcode 中：
+
+1. 选择 `DisplayTuneCamera` target。
+2. 在 Signing & Capabilities 选择自己的开发团队。
+3. 必要时修改 Bundle ID。
+4. 连接 iOS 16 或更高版本的 iPhone。
+5. 选择真机并运行。
+6. 允许相机和本地网络权限。
+
+仓库的检查脚本会在完整 Xcode 可用时构建 iOS Simulator，但 TrueDepth 与配对流程必须
+在真机验证。详细使用见
+[iPhone 摄像头辅助匹配](iphone-camera-calibration.md)。
 
 ## 安装 ArgyllCMS
 

@@ -1,4 +1,5 @@
 import Foundation
+import DisplayTuneCameraProtocol
 
 public struct VisualMatchCalibration: Codable, Equatable, Sendable {
     public var red: Double
@@ -22,6 +23,16 @@ public struct VisualMatchCalibration: Codable, Equatable, Sendable {
     }
 
     public static let neutral = VisualMatchCalibration()
+
+    public init(camera: CameraVisualCalibration) {
+        self.init(
+            red: camera.red,
+            green: camera.green,
+            blue: camera.blue,
+            luminance: camera.luminance,
+            gamma: camera.gamma
+        )
+    }
 
     public var normalizedChannelScales: (red: Double, green: Double, blue: Double) {
         let safeRed = clamped(red, 0.25...2)

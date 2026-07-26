@@ -4,8 +4,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="DisplayTune"
-APP_VERSION="${APP_VERSION:-0.7.1}"
-APP_BUILD="${APP_BUILD:-12}"
+APP_VERSION="${APP_VERSION:-0.8.0}"
+APP_BUILD="${APP_BUILD:-13}"
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-local.superagent.DisplayTune}"
 MIN_MACOS_VERSION="${MIN_MACOS_VERSION:-13.0}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
@@ -52,6 +52,16 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>DisplayTune 使用 iPhone 或外接摄像头测量显示器测试色块，以辅助匹配白点、灰阶和色彩。</string>
+    <key>NSCameraUseContinuityCameraDeviceType</key>
+    <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>DisplayTune 使用本地网络连接 iPhone TrueDepth 配套应用。</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_displaytune-cam._tcp</string>
+    </array>
 </dict>
 </plist>
 PLIST

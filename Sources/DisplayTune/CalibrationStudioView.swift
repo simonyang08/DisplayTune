@@ -9,17 +9,30 @@ struct CalibrationStudioView: View {
     var body: some View {
         TabView {
             visualMatchTab
+                .disabled(
+                    manager.isCameraCalibrationSessionActive
+                        || manager.cameraCalibrationRollbackSecondsRemaining != nil
+                )
                 .tabItem {
                     Label("视觉匹配", systemImage: "rectangle.on.rectangle")
                 }
 
+            CameraCalibrationView()
+                .tabItem {
+                    Label("iPhone 摄像头", systemImage: "iphone.gen3.camera")
+                }
+
             colorimeterTab
+                .disabled(
+                    manager.isCameraCalibrationSessionActive
+                        || manager.cameraCalibrationRollbackSecondsRemaining != nil
+                )
                 .tabItem {
                     Label("校色仪（硬件）", systemImage: "sensor.tag.radiowaves.forward")
                 }
         }
         .padding(18)
-        .frame(minWidth: 660, minHeight: 720)
+        .frame(minWidth: 720, minHeight: 760)
         .preferredColorScheme(.dark)
     }
 

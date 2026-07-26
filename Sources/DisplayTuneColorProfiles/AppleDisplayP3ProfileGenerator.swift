@@ -289,7 +289,17 @@ public enum AppleDisplayP3ProfileGenerator {
             return nil
         }
 
+        let hasCameraMatrix = ColorSyncProfileContainsTag(
+            generated,
+            CameraProfileCorrection.markerSignature as CFString
+        )
         for signature in requiredColorTags {
+            if
+                hasCameraMatrix,
+                ["rXYZ", "gXYZ", "bXYZ"].contains(signature)
+            {
+                continue
+            }
             guard
                 copiedTag(signature, from: generated)
                     == copiedTag(signature, from: systemDisplayP3)

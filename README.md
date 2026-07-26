@@ -5,7 +5,8 @@
 [问题排查](docs/troubleshooting.md)
 
 DisplayTune 是一个面向 macOS 13 及以上版本的 SwiftUI 菜单栏显示器工具，聚焦外接显示器
-的分辨率、DDC/CI 硬件控制、ColorSync ICC、视觉匹配、校色仪工作流和日夜自动化。
+的分辨率、DDC/CI 硬件控制、ColorSync ICC、视觉匹配、iPhone 摄像头辅助匹配、
+校色仪工作流和日夜自动化。
 
 > **项目状态：公开测试版。** 分辨率和 ICC 操作已提供恢复机制，但 DDC/CI 依赖显示器、
 > 接口、线材、扩展坞和 macOS 私有接口。第一次使用前请阅读
@@ -26,6 +27,10 @@ DisplayTune 是一个面向 macOS 13 及以上版本的 SwiftUI 菜单栏显示�
 - 将视觉白点、RGB 和 Gamma 修正保存为 ICC 的 `3 × 256` 点 VCGT。
 - 提供与 Mac 内建屏或另一台参考显示器并排比较的视觉匹配向导。
 - 提供自动寻色：循环扫描 RGB、亮度和 Gamma，用户满意时停止并保存。
+- 支持直接使用 macOS Continuity Camera 依次测量参考屏和外接屏。
+- 使用 10 个灰阶/彩色色块拟合白点、Gamma、亮度比和 `3 × 3` RGB 修正矩阵。
+- 提供 iOS 16+ TrueDepth 配套应用，通过加密本地连接传输 RGB、质量和距离数据。
+- 将相机白点/灰阶写入 VCGT，将多色修正写入 ICC `rXYZ/gXYZ/bXYZ`，并提供 20 秒回滚。
 - 可通过 ArgyllCMS 接入实体校色仪。
 - 支持登录时启动、显示器重连恢复和日夜定时。
 - 内置可扩展的厂商/型号策略库，并为未知型号保留安全通用策略。
@@ -37,6 +42,7 @@ DisplayTune 是一个面向 macOS 13 及以上版本的 SwiftUI 菜单栏显示�
 | macOS | 13 Ventura 或更高版本 |
 | 架构 | Apple Silicon 已验证；Intel 可编译，但 DDC 路径尚未实机验证 |
 | 构建工具 | Xcode Command Line Tools、Swift 6 |
+| iPhone 摄像头 | Continuity Camera 无需安装配套应用；TrueDepth 模式需要 iOS 16+ 和完整 Xcode |
 | 校色仪 | 可选；需要实体硬件和 ArgyllCMS |
 | DDC/CI | 显示器和连接链路必须支持；USB-C 扩展坞可能阻断 |
 
@@ -68,7 +74,7 @@ open /Applications/DisplayTune.app
 5. 点击刷新按钮，等待五项 VCP 分别完成探测。
 6. 先使用“一键 Mac 推荐配置”，确认色彩目标和推荐分辨率。
 7. 点击“保存并应用”；如果切换了分辨率，请在 15 秒内确认保留。
-8. 需要进一步匹配时，再打开“自动寻色 / 校色仪…”。
+8. 需要进一步匹配时，打开“显示器校准”，选择视觉匹配、iPhone 摄像头或实体校色仪。
 
 完整工作流见[使用指南](docs/usage.md)。
 
@@ -117,6 +123,23 @@ DDC 写入权限仍来自运行时逐项探测。
 
 查看完整列表：[显示器兼容性与策略数据](docs/monitor-compatibility.md)。
 
+## iPhone 摄像头辅助匹配
+
+校色窗口的 **iPhone 摄像头** 页面提供三个逐步增强的阶段：
+
+1. **Continuity Camera：**不安装 iPhone App，macOS 直接把 iPhone 当作外接摄像头。
+2. **ICC 多色矩阵：**自动显示 10 个色块，拟合白点、灰阶、亮度和 `3 × 3` RGB 修正矩阵。
+3. **TrueDepth 配套应用：**仓库包含
+   `iOSCompanion/DisplayTuneCamera.xcodeproj`，可把距离和画面质量一起传回 Mac。
+
+推荐先选择“匹配 Mac 内建屏”：对内建屏完成一轮测量后，将 iPhone 移到外接显示器前，
+保持相同距离和角度，再继续第二轮。结果保存到独立 ICC，并启动 20 秒确认倒计时；
+未确认会恢复之前的 ICC、GPU LUT 和可选 DDC 硬件亮度。
+
+相机匹配属于 **Beta 相对匹配**。iPhone 摄像头不是标准色度计，其光谱响应、自动图像处理、
+屏幕 PWM、环境光和观察角度都会带来误差。详细步骤见
+[iPhone 摄像头辅助匹配](docs/iphone-camera-calibration.md)。
+
 ## 校色仪
 
 “校色仪”不是纯软件模拟，而是 USB 光学测量硬件。DisplayTune 通过 ArgyllCMS 调用
@@ -136,6 +159,7 @@ brew install argyll-cms
 - DDC 使用 macOS 中未公开保证稳定性的 IOKit/IOAVService 路径，系统更新后可能失效。
 - ICC 和软件 Gamma 主要影响使用 ColorSync 的 SDR 内容；HDR、游戏或视频管线可能绕过。
 - 软件无法测量面板老化、背光光谱、环境光和个体视觉差异。
+- iPhone 摄像头只能做相对辅助匹配，不能输出可信 Delta E 或替代实体校色仪。
 - 自动寻色只是在安全范围内扫描参数，不会判断“客观正确颜色”。
 - 使用视觉匹配前请固定参考显示器亮度，并确保两块屏幕显示相同色域内容。
 - 对摄影、印刷、影视调色等高要求用途，应使用实体校色仪生成当前显示器和当前接口的 ICC。
@@ -167,6 +191,8 @@ brew install argyll-cms
 ```bash
 swift run DisplayTuneCoreChecks
 swift run DisplayTuneICCChecks
+swift run DisplayTuneCameraChecks
+./scripts/check-ios-companion.sh
 swift build -Xswiftc -warnings-as-errors
 ```
 
@@ -189,7 +215,7 @@ swift build -Xswiftc -warnings-as-errors
 
 ## 版本
 
-当前版本：**0.7.1（Build 12）**
+当前版本：**0.8.0（Build 13）**
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 

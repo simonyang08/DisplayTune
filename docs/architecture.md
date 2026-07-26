@@ -17,6 +17,9 @@ flowchart LR
     Manager --> Store["UserDefaults<br/>每屏配置与自动化"]
     Manager --> Policy["DisplayTuneCore<br/>分类、模式与策略"]
     Manager --> Argyll["ArgyllCMSManager<br/>外部 dispcal / spotread"]
+    Manager --> Camera["CameraCalibrationManager<br/>Continuity Camera / iPhone peer"]
+    Camera --> Protocol["DisplayTuneCameraProtocol<br/>采样、质量、矩阵解算、消息"]
+    Camera --> iPhone["DisplayTuneCamera iOS<br/>TrueDepth / Multipeer"]
     CS --> ICC["DisplayTuneColorProfiles<br/>ICC / VCGT 生成与验证"]
     Policy --> Checks["DisplayTuneCoreChecks"]
     ICC --> ICCChecks["DisplayTuneICCChecks"]
@@ -28,9 +31,12 @@ flowchart LR
 |---|---|
 | `DisplayTune` | SwiftUI、App 生命周期、显示器枚举、DDC、ColorSync、LUT、自动化和 ArgyllCMS |
 | `DisplayTuneCore` | 可测试的数据模型、显示器分类、模式推荐、DDC 能力和策略目录 |
-| `DisplayTuneColorProfiles` | Mac Match、sRGB Target、Apple Display P3 ICC、VCGT 和 Argyll 输出解析 |
+| `DisplayTuneColorProfiles` | Mac Match、sRGB Target、Apple Display P3 ICC、VCGT、相机矩阵和 Argyll 输出解析 |
+| `DisplayTuneCameraProtocol` | 跨 macOS/iOS 的相机数据模型、质量评估、矩阵解算和配对消息 |
 | `DisplayTuneCoreChecks` | 不依赖测试框架的核心逻辑回归检查 |
 | `DisplayTuneICCChecks` | ICC 生成、ColorSync 验证、VCGT 与解析逻辑检查 |
+| `DisplayTuneCameraChecks` | 相机聚合、质量、矩阵拟合和消息编解码检查 |
+| `iOSCompanion/DisplayTuneCamera` | iOS 16+ TrueDepth/前置摄像头和 Multipeer 配套应用 |
 
 入口和包定义见 [`Package.swift`](../Package.swift)。
 
@@ -75,6 +81,14 @@ sequenceDiagram
 - [`DisplayTransferController`](../Sources/DisplayTune/DisplayTransferController.swift)：
   捕获、写入和回读验证 GPU Gamma 表。
 - [`ArgyllCMSManager`](../Sources/DisplayTune/ArgyllCMSManager.swift)：发现并运行外部测量工具。
+- [`CameraCalibrationManager`](../Sources/DisplayTune/CameraCalibrationManager.swift)：参考屏/
+  目标屏状态机、色块序列、采集重试和解算。
+- [`ContinuityCameraManager`](../Sources/DisplayTune/ContinuityCameraManager.swift)：macOS
+  AVFoundation 摄像头发现、预览、自动控制锁定和采样。
+- [`CameraPeerReceiver`](../Sources/DisplayTune/CameraPeerReceiver.swift)：加密 Multipeer 广播、
+  六位码验证和 iPhone 样本接收。
+- [`CameraProfileCorrection`](../Sources/DisplayTuneColorProfiles/CameraProfileCorrection.swift)：
+  将相机矩阵和 VCGT 写入并验证 ICC。
 
 ## 显示器身份和配置持久化
 
@@ -92,8 +106,10 @@ sequenceDiagram
 
 日夜时间表由 `AutomationStore` 单独保存。登录项由 `SMAppService.mainApp` 管理。
 
-项目没有网络客户端、遥测 SDK 或远程配置。ICC 文件写入
-`~/Library/ColorSync/Profiles/`；ArgyllCMS 临时测量文件写入系统临时目录。
+项目没有互联网客户端、遥测 SDK 或远程配置。iPhone 模式使用
+MultipeerConnectivity 在本地网络发现设备，要求系统加密并增加六位应用层配对码。
+传输的是数值样本，不是照片或视频。ICC 文件写入 `~/Library/ColorSync/Profiles/`；
+ArgyllCMS 临时测量文件写入系统临时目录。
 
 ## 安全边界
 
@@ -112,6 +128,9 @@ Core Graphics 显示器必须先与 IORegistry DDC 服务建立足够明确的�
 ICC 交给 ColorSync 关联到显示设备。临时视觉调整直接写 GPU LUT，并进行抽样回读验证。
 视觉会话取消或应用退出时会尝试恢复开始前的 ICC 和 LUT。
 
+相机校准在开始时备份当前生成 ICC 和每屏配置。保存后启动 20 秒倒计时；取消、超时或
+窗口关闭会恢复 ICC、LUT、配置以及相机流程可选改动的 DDC 亮度。
+
 ### 并发
 
 `DisplayManager` 运行在 `MainActor`。DDC I/O 和 ArgyllCMS 进程工作在后台，结果再发布到
@@ -119,12 +138,13 @@ ICC 交给 ColorSync 关联到显示设备。临时视觉调整直接写 GPU LUT
 
 ## 为什么检查程序是 executable
 
-项目涉及 ColorSync、Core Graphics 和私有 DDC 运行时。当前回归检查使用两个可执行目标，
+项目涉及 ColorSync、Core Graphics 和私有 DDC 运行时。当前回归检查使用三个可执行目标，
 避免在不同 Xcode/SwiftPM 环境中引入额外测试宿主配置：
 
 ```bash
 swift run DisplayTuneCoreChecks
 swift run DisplayTuneICCChecks
+swift run DisplayTuneCameraChecks
 ```
 
 它们会在断言失败时返回非零退出码，因此可直接用于 CI。

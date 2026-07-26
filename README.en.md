@@ -6,7 +6,7 @@
 
 DisplayTune is a SwiftUI menu bar utility for macOS 13 and later. It manages external-display
 resolutions, DDC/CI hardware controls, ColorSync ICC profiles, visual matching, physical
-colorimeter workflows, and day/night automation.
+colorimeter workflows, iPhone-camera-assisted matching, and day/night automation.
 
 > **Project status: public beta.** Resolution and ICC operations include recovery paths, but
 > DDC/CI behavior depends on the monitor, firmware, input, cable, dock, and private macOS
@@ -31,6 +31,13 @@ colorimeter workflows, and day/night automation.
   reference display.
 - Provides automatic visual search across RGB balance, brightness, and gamma; stop when the result
   looks right, then save it.
+- Uses macOS Continuity Camera to measure a reference display and an external display sequentially.
+- Fits white point, gamma, luminance ratio, and a `3 × 3` RGB correction matrix from ten
+  grayscale/color patches.
+- Includes an iOS 16+ TrueDepth companion app that sends RGB, frame quality, and distance over an
+  encrypted local peer session.
+- Stores camera white-point/grayscale correction in VCGT, stores multi-color correction in ICC
+  `rXYZ/gXYZ/bXYZ`, and provides a 20-second rollback timer.
 - Integrates optional physical colorimeters through ArgyllCMS.
 - Supports launch at login, reconnect restore, and day/night schedules.
 - Includes an extensible vendor/model strategy catalog with safe generic fallbacks.
@@ -42,6 +49,7 @@ colorimeter workflows, and day/night automation.
 | macOS | macOS 13 Ventura or later |
 | Architecture | Apple Silicon hardware-tested; Intel builds, but its DDC path is not yet hardware-validated |
 | Build tools | Xcode Command Line Tools and Swift 6 |
+| iPhone camera | Continuity Camera needs no companion app; TrueDepth mode needs iOS 16+ and full Xcode |
 | Colorimeter | Optional physical instrument plus ArgyllCMS |
 | DDC/CI | The monitor and complete connection path must support it; some USB-C docks block DDC |
 
@@ -76,7 +84,8 @@ Gatekeeper notes. The detailed documentation is currently written primarily in S
 6. Start with **One-click Mac Recommended Configuration**.
 7. Review the proposed resolution, gamut target, and ICC profile, then save and apply.
 8. If the resolution changes, confirm it within 15 seconds or let DisplayTune roll it back.
-9. For closer matching, open **Automatic Visual Search / Colorimeter…**.
+9. For closer matching, open **Display Calibration**, then choose Visual Match, iPhone Camera, or
+   Physical Colorimeter.
 
 See the [Usage Guide](docs/usage.md) for the complete workflow.
 
@@ -129,6 +138,26 @@ Strategy records provide identification, conservative resolution/brightness rang
 timing, and OSD starting points. They never bypass runtime DDC probing.
 
 See [Monitor Compatibility and Strategy Data](docs/monitor-compatibility.md).
+
+## iPhone Camera-Assisted Matching
+
+The **iPhone Camera** tab exposes three progressively more capable stages:
+
+1. **Continuity Camera:** macOS uses the iPhone as an external camera; no iPhone companion app is
+   required.
+2. **ICC multi-color matrix:** DisplayTune presents ten patches and fits white point, grayscale,
+   luminance, and a `3 × 3` RGB correction matrix.
+3. **TrueDepth companion:** the checked-in
+   `iOSCompanion/DisplayTuneCamera.xcodeproj` app also reports distance and frame-quality data.
+
+The recommended workflow measures the built-in Mac display first, then asks you to move the iPhone
+to the external display while keeping the same distance and angle. Saving starts a 20-second
+confirmation timer. If not confirmed, DisplayTune restores the previous ICC, GPU LUT, and optional
+DDC hardware brightness.
+
+This feature is a **beta relative-matching aid**, not a standards-compliant colorimeter. Camera
+spectral response, computational image processing, PWM, ambient light, and viewing angle all limit
+accuracy. See the [iPhone Camera Calibration Guide](docs/iphone-camera-calibration.md).
 
 ## Mac Match and Visual Calibration
 
@@ -199,6 +228,8 @@ output code values and is not equivalent to lowering the panel backlight.
   video pipelines, remote desktops, or special full-screen renderers may bypass them.
 - Software cannot measure panel aging, backlight spectrum, viewing angle, screen uniformity,
   ambient light, or individual visual differences.
+- An iPhone camera can assist relative matching but cannot provide trustworthy Delta E results or
+  replace a physical colorimeter.
 - Automatic visual search explores parameters; it does not measure objective color accuracy.
 - Visual matching should compare equivalent content in the same color space at fixed reference
   brightness.
@@ -209,9 +240,10 @@ output code values and is not equivalent to lowering the panel backlight.
 
 ## Privacy
 
-DisplayTune has no account, telemetry, analytics, cloud synchronization, or network client.
-Per-display profiles and automation settings are stored locally in `UserDefaults`. Generated ICC
-profiles are written to `~/Library/ColorSync/Profiles/`.
+DisplayTune has no account, telemetry, analytics, cloud synchronization, or internet service.
+The optional iPhone companion uses encrypted MultipeerConnectivity on the local network after
+six-digit pairing. Per-display profiles and automation settings are stored locally in
+`UserDefaults`. Generated ICC profiles are written to `~/Library/ColorSync/Profiles/`.
 
 ArgyllCMS is an optional external tool installed separately by the user.
 
@@ -244,6 +276,8 @@ The script runs:
 ```bash
 swift run DisplayTuneCoreChecks
 swift run DisplayTuneICCChecks
+swift run DisplayTuneCameraChecks
+./scripts/check-ios-companion.sh
 swift build -Xswiftc -warnings-as-errors
 ```
 
@@ -266,7 +300,7 @@ Please read the [Contribution Guide](CONTRIBUTING.md),
 
 ## Version
 
-Current version: **0.7.1 (Build 12)**
+Current version: **0.8.0 (Build 13)**
 
 See [CHANGELOG.md](CHANGELOG.md) for release notes.
 

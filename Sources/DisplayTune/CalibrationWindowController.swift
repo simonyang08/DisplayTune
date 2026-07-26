@@ -5,6 +5,9 @@ import SwiftUI
 @MainActor
 final class CalibrationWindowController: NSObject, ObservableObject, NSWindowDelegate {
     private weak var displayManager: DisplayManager?
+    private let cameraCalibration = CameraCalibrationManager()
+    private let continuityCamera = ContinuityCameraManager()
+    private let cameraPeer = CameraPeerReceiver()
     private var window: NSWindow?
 
     func show(
@@ -21,11 +24,14 @@ final class CalibrationWindowController: NSObject, ObservableObject, NSWindowDel
         let rootView = CalibrationStudioView()
             .environmentObject(displayManager)
             .environmentObject(argyllManager)
+            .environmentObject(cameraCalibration)
+            .environmentObject(continuityCamera)
+            .environmentObject(cameraPeer)
         let controller = NSHostingController(rootView: rootView)
         let window = NSWindow(contentViewController: controller)
         window.title = "DisplayTune 显示器校准"
-        window.setContentSize(NSSize(width: 720, height: 840))
-        window.minSize = NSSize(width: 660, height: 720)
+        window.setContentSize(NSSize(width: 780, height: 880))
+        window.minSize = NSSize(width: 720, height: 760)
         window.styleMask = [
             .titled,
             .closable,
@@ -42,10 +48,10 @@ final class CalibrationWindowController: NSObject, ObservableObject, NSWindowDel
         }) {
             let visible = builtInScreen.visibleFrame
             let frame = CGRect(
-                x: visible.maxX - 740,
-                y: visible.midY - 420,
-                width: 720,
-                height: 840
+                x: visible.maxX - 800,
+                y: visible.midY - 440,
+                width: 780,
+                height: 880
             )
             window.setFrame(frame, display: false)
         } else {
@@ -64,6 +70,10 @@ final class CalibrationWindowController: NSObject, ObservableObject, NSWindowDel
         if displayManager?.isVisualMatchActive == true {
             displayManager?.cancelVisualMatchSession()
         }
+        cameraCalibration.cancel(clearResult: true)
+        displayManager?.cancelCameraCalibrationSession()
+        continuityCamera.stop()
+        cameraPeer.stopAdvertising()
         window = nil
     }
 }

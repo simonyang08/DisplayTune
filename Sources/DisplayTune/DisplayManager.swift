@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import DisplayTuneCameraProtocol
 import DisplayTuneColorProfiles
 import DisplayTuneCore
 import Foundation
@@ -51,10 +52,16 @@ final class DisplayManager: ObservableObject {
         "开始后会同时平滑扫描 RGB、亮度与 Gamma"
     @Published private(set) var isTestingSoftwareColor = false
     @Published private(set) var virtualDisplayWarning: String?
+    @Published private(set) var isCameraCalibrationSessionActive = false
+    @Published private(set) var cameraCalibrationRollbackSecondsRemaining: Int?
 
     private let profileStore = ProfileStore()
     private let automationStore = AutomationStore()
     private let ddcController = DDCController.shared
+    private let ddcWorkQueue = DispatchQueue(
+        label: "DisplayTune.DDC.operations",
+        qos: .userInitiated
+    )
     private let displayTransferController = DisplayTransferController.shared
     private var hasRegisteredCallback = false
     private var knownDisplayIDs = Set<CGDirectDisplayID>()
@@ -75,6 +82,14 @@ final class DisplayManager: ObservableObject {
     private var automaticVisualTuningAnchor: VisualMatchCalibration = .neutral
     private var automaticVisualTuningRunningPass: AutomaticVisualTuningPass?
     private var terminationObserver: NSObjectProtocol?
+    private var cameraCalibrationPreviousProfile: DisplayProfile?
+    private var cameraCalibrationProfileBackup: Data?
+    private var cameraCalibrationProfileURL: URL?
+    private var cameraCalibrationProfileKind: ColorProfileDescriptor.Kind?
+    private var cameraCalibrationRollbackTimer: Timer?
+    private var cameraCalibrationDisplayID: CGDirectDisplayID?
+    private var cameraCalibrationDisplayProfileKey: String?
+    private var cameraCalibrationPreviousHardwareBrightness: Double?
 
     init() {
         automationSettings = automationStore.load()
@@ -90,6 +105,11 @@ final class DisplayManager: ObservableObject {
                 if self?.isVisualMatchActive == true {
                     self?.cancelVisualMatchSession()
                 }
+                if self?.cameraCalibrationRollbackSecondsRemaining != nil {
+                    self?.rollbackCameraCalibration()
+                } else if self?.isCameraCalibrationSessionActive == true {
+                    self?.cancelCameraCalibrationSession()
+                }
             }
         }
         launchTask = Task { @MainActor [weak self] in
@@ -102,6 +122,7 @@ final class DisplayManager: ObservableObject {
         scheduleTimer?.invalidate()
         rollbackTimer?.invalidate()
         automaticVisualTuningTimer?.invalidate()
+        cameraCalibrationRollbackTimer?.invalidate()
         ddcController.invalidateAll()
         if let terminationObserver {
             NotificationCenter.default.removeObserver(terminationObserver)
@@ -130,12 +151,25 @@ final class DisplayManager: ObservableObject {
     }
 
     var hasBuiltInReferenceDisplay: Bool {
-        NSScreen.screens.contains { screen in
+        builtInReferenceDisplayID != nil
+    }
+
+    var builtInReferenceDisplayID: CGDirectDisplayID? {
+        NSScreen.screens.compactMap { screen -> CGDirectDisplayID? in
             let key = NSDeviceDescriptionKey("NSScreenNumber")
             guard let number = screen.deviceDescription[key] as? NSNumber else {
-                return false
+                return nil
             }
-            return CGDisplayIsBuiltin(CGDirectDisplayID(number.uint32Value)) != 0
+            let id = CGDirectDisplayID(number.uint32Value)
+            return CGDisplayIsBuiltin(id) != 0 ? id : nil
+        }.first
+    }
+
+    var cameraCalibrationColorTarget: VisualMatchColorTarget {
+        switch activeProfile.colorGamutTarget {
+        case .displayP3: return .appleDisplayP3
+        case .sRGB: return .sRGB
+        case .native: return .panelAccurate
         }
     }
 
@@ -181,6 +215,11 @@ final class DisplayManager: ObservableObject {
 
     func selectDisplay(_ id: CGDirectDisplayID) {
         guard id != selectedDisplayID else { return }
+        if cameraCalibrationRollbackSecondsRemaining != nil {
+            rollbackCameraCalibration()
+        } else if isCameraCalibrationSessionActive {
+            cancelCameraCalibrationSession()
+        }
         if isVisualMatchActive {
             cancelVisualMatchSession()
         }
@@ -231,10 +270,27 @@ final class DisplayManager: ObservableObject {
         }
 
         let availableIDs = Set(displays.map(\.id))
+        var didCancelDisconnectedCameraCalibration = false
         if isVisualMatchActive, !availableIDs.contains(selectedDisplayID) {
             restoreVisualMatchProfileBackup()
             finishVisualMatchSession()
             visualMatchStatusMessage = "目标显示器已断开，视觉匹配已取消"
+        }
+        if
+            let cameraDisplayID = cameraCalibrationDisplayID,
+            !availableIDs.contains(cameraDisplayID),
+            isCameraCalibrationSessionActive
+                || cameraCalibrationRollbackSecondsRemaining != nil
+        {
+            restoreCameraCalibrationBackup()
+            if
+                let previous = cameraCalibrationPreviousProfile,
+                let profileKey = cameraCalibrationDisplayProfileKey
+            {
+                profileStore.save(previous, for: profileKey)
+            }
+            finishCameraCalibrationSession()
+            didCancelDisconnectedCameraCalibration = true
         }
         if !availableIDs.contains(selectedDisplayID) {
             selectedDisplayID =
@@ -249,7 +305,9 @@ final class DisplayManager: ObservableObject {
         knownDisplayIDs = Set(activeIDs)
         if let selectedDisplay {
             refreshColorProfiles()
-            statusMessage = "已连接 \(selectedDisplay.name) · \(selectedDisplay.characteristics.displayClass.title)"
+            statusMessage = didCancelDisconnectedCameraCalibration
+                ? "相机校准目标已断开，ICC 备份和每屏配置已恢复"
+                : "已连接 \(selectedDisplay.name) · \(selectedDisplay.characteristics.displayClass.title)"
         } else {
             statusMessage = virtualDisplayWarning ?? "未发现外接显示器"
             ddcStatus = .unsupported
@@ -317,7 +375,7 @@ final class DisplayManager: ObservableObject {
         ddcMappingStatus = .checking
         statusMessage = "正在读取显示器并生成 Mac 色彩建议…"
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        ddcWorkQueue.async { [weak self] in
             guard let self else { return }
             let readout = controller.readAll(displayID: displayID)
             let mappingStatus = controller.mappingStatus(for: displayID)
@@ -740,6 +798,213 @@ final class DisplayManager: ObservableObject {
         visualMatchStatusMessage = "已取消并恢复开始前的 ICC 与 LUT"
     }
 
+    @discardableResult
+    func beginCameraCalibrationSession() -> Bool {
+        guard
+            let display = selectedDisplay,
+            !display.isBuiltIn,
+            !isVisualMatchActive,
+            !isCameraCalibrationSessionActive
+        else {
+            statusMessage = "当前无法开始 iPhone 摄像头匹配"
+            return false
+        }
+        if cameraCalibrationRollbackSecondsRemaining != nil {
+            rollbackCameraCalibration()
+        }
+
+        do {
+            let descriptor = try cameraCalibrationDescriptor(for: display)
+            guard let profileURL = descriptor.url else {
+                statusMessage = "无法创建相机匹配 ICC"
+                return false
+            }
+            cameraCalibrationPreviousProfile = activeProfile
+            cameraCalibrationProfileBackup = try Data(contentsOf: profileURL)
+            cameraCalibrationProfileURL = profileURL
+            cameraCalibrationProfileKind = descriptor.kind
+            cameraCalibrationDisplayID = display.id
+            cameraCalibrationDisplayProfileKey = display.profileKey
+            cameraCalibrationPreviousHardwareBrightness =
+                ddcReadout?.brightness?.percentage
+            try ColorProfileManager.resetVisualCalibration(for: descriptor)
+
+            activeProfile.colorProfileMode = .custom
+            activeProfile.customColorProfilePath = profileURL.path
+            activeProfile.softwareBrightness = 1
+            activeProfile.colorTemperature = 6500
+            activeProfile.colorPreset = .standard
+            let result = applyColorProfile(activeProfile, to: display)
+            guard result.success else {
+                restoreCameraCalibrationBackup()
+                finishCameraCalibrationSession()
+                statusMessage = "无法加载相机校准基准：\(result.message)"
+                return false
+            }
+            _ = applySoftwareColor(to: display.id, profile: activeProfile)
+            isCameraCalibrationSessionActive = true
+            statusMessage = "相机校准基准已加载，尚未修改硬件参数"
+            return true
+        } catch {
+            restoreCameraCalibrationBackup()
+            finishCameraCalibrationSession()
+            statusMessage = "相机校准准备失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func previewCameraCalibration(
+        _ solution: CameraCalibrationSolution
+    ) {
+        guard
+            isCameraCalibrationSessionActive,
+            let displayID = cameraCalibrationDisplayID,
+            let display = displays.first(where: { $0.id == displayID })
+        else {
+            return
+        }
+        let visual = VisualMatchCalibration(
+            camera: solution.visualCalibration
+        )
+        let success = displayTransferController.applyVisualCalibration(
+            to: display.id,
+            calibration: visual
+        )
+        statusMessage = success
+            ? "正在预览相机白点与灰阶；多色矩阵会在保存 ICC 后生效"
+            : "系统拒绝相机校准 LUT 预览"
+    }
+
+    func saveCameraCalibration(
+        _ solution: CameraCalibrationSolution,
+        applyHardwareBrightness: Bool
+    ) {
+        guard
+            isCameraCalibrationSessionActive,
+            let displayID = cameraCalibrationDisplayID,
+            let display = displays.first(where: { $0.id == displayID }),
+            let targetKind = cameraCalibrationProfileKind
+        else {
+            return
+        }
+        do {
+            let descriptor = try ColorProfileManager.saveCameraCalibration(
+                solution,
+                displayID: display.id,
+                displayName: display.name,
+                targetKind: targetKind
+            )
+            activeProfile.colorProfileMode = .custom
+            activeProfile.customColorProfilePath = descriptor.url?.path
+            activeProfile.softwareBrightness = 1
+            activeProfile.colorTemperature = 6500
+            let result = applyColorProfile(activeProfile, to: display)
+            guard result.success else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            _ = applySoftwareColor(to: display.id, profile: activeProfile)
+
+            if
+                applyHardwareBrightness,
+                canWriteDDCFeature(.brightness)
+            {
+                let policy = MonitorTuningPolicy.policy(for: display)
+                activeProfile.hardwareBrightness = min(
+                    max(
+                        activeProfile.hardwareBrightness
+                            * solution.luminanceRatio,
+                        policy.automaticBrightnessRange.lowerBound
+                    ),
+                    policy.automaticBrightnessRange.upperBound
+                )
+                activeProfile.applyHardwareControls = true
+                applyHardwareControls(
+                    for: display.id,
+                    profile: activeProfile,
+                    features: [.brightness]
+                )
+            }
+            persistProfile()
+            isCameraCalibrationSessionActive = false
+            startCameraCalibrationRollback()
+            statusMessage =
+                "iPhone 相机矩阵、白点与灰阶已应用；请在倒计时结束前确认保留"
+        } catch {
+            restoreCameraCalibrationBackup()
+            if let previous = cameraCalibrationPreviousProfile {
+                activeProfile = previous
+                _ = applyColorProfile(previous, to: display)
+                _ = applySoftwareColor(to: display.id, profile: previous)
+            }
+            finishCameraCalibrationSession()
+            statusMessage = "相机校准保存失败：\(error.localizedDescription)"
+        }
+    }
+
+    func keepCameraCalibration() {
+        guard cameraCalibrationRollbackSecondsRemaining != nil else { return }
+        cameraCalibrationRollbackTimer?.invalidate()
+        cameraCalibrationRollbackTimer = nil
+        cameraCalibrationRollbackSecondsRemaining = nil
+        cameraCalibrationPreviousProfile = nil
+        cameraCalibrationProfileBackup = nil
+        cameraCalibrationProfileURL = nil
+        cameraCalibrationProfileKind = nil
+        cameraCalibrationDisplayID = nil
+        cameraCalibrationDisplayProfileKey = nil
+        cameraCalibrationPreviousHardwareBrightness = nil
+        statusMessage = "已保留 iPhone 摄像头匹配结果"
+    }
+
+    func rollbackCameraCalibration() {
+        guard
+            let displayID = cameraCalibrationDisplayID,
+            let display = displays.first(where: { $0.id == displayID })
+        else {
+            restoreCameraCalibrationBackup()
+            if
+                let previous = cameraCalibrationPreviousProfile,
+                let profileKey = cameraCalibrationDisplayProfileKey
+            {
+                profileStore.save(previous, for: profileKey)
+            }
+            finishCameraCalibrationSession()
+            return
+        }
+        cameraCalibrationRollbackTimer?.invalidate()
+        restoreCameraCalibrationBackup()
+        if let previous = cameraCalibrationPreviousProfile {
+            activeProfile = previous
+            _ = applyColorProfile(previous, to: display)
+            _ = applySoftwareColor(to: display.id, profile: previous)
+            profileStore.save(previous, for: display.profileKey)
+            if canWriteDDCFeature(.brightness) {
+                var hardwareRestoreProfile = previous
+                hardwareRestoreProfile.hardwareBrightness =
+                    cameraCalibrationPreviousHardwareBrightness
+                    ?? previous.hardwareBrightness
+                hardwareRestoreProfile.applyHardwareControls = true
+                applyHardwareControls(
+                    for: display.id,
+                    profile: hardwareRestoreProfile,
+                    features: [.brightness]
+                )
+            }
+        }
+        finishCameraCalibrationSession()
+        statusMessage = "已回滚 iPhone 摄像头匹配 ICC、LUT 与亮度配置"
+    }
+
+    func cancelCameraCalibrationSession() {
+        guard
+            isCameraCalibrationSessionActive
+                || cameraCalibrationRollbackSecondsRemaining != nil
+        else {
+            return
+        }
+        rollbackCameraCalibration()
+    }
+
     func installAndApplyMeasuredProfile(from sourceURL: URL) {
         guard let display = selectedDisplay else { return }
         do {
@@ -860,7 +1125,7 @@ final class DisplayManager: ObservableObject {
         ddcStatus = .checking
         ddcMappingStatus = .checking
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        ddcWorkQueue.async { [weak self] in
             guard let self else { return }
             let readout = controller.readAll(displayID: displayID)
             let mappingStatus = controller.mappingStatus(for: displayID)
@@ -1243,6 +1508,73 @@ final class DisplayManager: ObservableObject {
         }
     }
 
+    private func cameraCalibrationDescriptor(
+        for display: DisplayDevice
+    ) throws -> ColorProfileDescriptor {
+        switch activeProfile.colorGamutTarget {
+        case .displayP3:
+            return try ColorProfileManager.ensureAppleDisplayP3Profile(
+                displayName: display.name
+            )
+        case .sRGB:
+            return try ColorProfileManager.ensureSRGBTargetProfile(
+                displayName: display.name
+            )
+        case .native:
+            return try ColorProfileManager.ensureMacMatchedProfile(
+                displayID: display.id,
+                displayName: display.name
+            )
+        }
+    }
+
+    private func restoreCameraCalibrationBackup() {
+        guard
+            let url = cameraCalibrationProfileURL,
+            let data = cameraCalibrationProfileBackup
+        else {
+            return
+        }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func startCameraCalibrationRollback() {
+        cameraCalibrationRollbackTimer?.invalidate()
+        cameraCalibrationRollbackSecondsRemaining = 20
+        cameraCalibrationRollbackTimer = Timer.scheduledTimer(
+            withTimeInterval: 1,
+            repeats: true
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard
+                    let self,
+                    let remaining = self.cameraCalibrationRollbackSecondsRemaining
+                else {
+                    return
+                }
+                if remaining <= 1 {
+                    self.rollbackCameraCalibration()
+                } else {
+                    self.cameraCalibrationRollbackSecondsRemaining = remaining - 1
+                }
+            }
+        }
+    }
+
+    private func finishCameraCalibrationSession() {
+        cameraCalibrationRollbackTimer?.invalidate()
+        cameraCalibrationRollbackTimer = nil
+        cameraCalibrationRollbackSecondsRemaining = nil
+        isCameraCalibrationSessionActive = false
+        cameraCalibrationPreviousProfile = nil
+        cameraCalibrationProfileBackup = nil
+        cameraCalibrationProfileURL = nil
+        cameraCalibrationProfileKind = nil
+        cameraCalibrationDisplayID = nil
+        cameraCalibrationDisplayProfileKey = nil
+        cameraCalibrationPreviousHardwareBrightness = nil
+    }
+
     private func selectBestMacColorProfile() {
         let preferred: ColorProfileDescriptor?
         switch activeProfile.colorGamutTarget {
@@ -1553,7 +1885,7 @@ final class DisplayManager: ObservableObject {
         let controller = ddcController
         isApplyingHardware = true
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        ddcWorkQueue.async { [weak self] in
             guard let self else { return }
             let successCount = controller.write(
                 request,

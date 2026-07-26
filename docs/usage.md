@@ -132,6 +132,39 @@ DisplayTune 支持：
 
 自动寻色不会写 DDC RGB Gain；它只临时写 GPU LUT，并在保存时更新 ICC VCGT。
 
+## iPhone 摄像头辅助匹配
+
+打开“显示器校准”，切换到“iPhone 摄像头”页面。
+
+### Continuity Camera
+
+1. 在 iPhone 控制中心或 macOS 摄像头选择中启用连续互通相机。
+2. 在 DisplayTune 中选择标记为 iPhone/外接的摄像头。
+3. 点击“授权并启动”，让中心虚线框完整覆盖屏幕测试色块。
+4. 选择“匹配 Mac 内建屏”并开始自动测量。
+5. 第一轮结束后，把 iPhone 移到外接显示器前，保持相同距离和角度。
+6. 完成后先预览白点与灰阶，再写入 ICC。
+
+### TrueDepth 配套应用
+
+需要用完整 Xcode 将 `iOSCompanion/DisplayTuneCamera.xcodeproj` 安装到 iPhone：
+
+1. Mac 端选择“iPhone TrueDepth 配套应用”并开始等待连接。
+2. iPhone 端选择 Mac，输入 Mac 显示的六位码。
+3. 配对后回到 Mac 开始测量。
+4. iPhone 会显示当前色块、进度、RGB、质量和可选距离。
+
+### 保存和恢复
+
+相机解算会生成 VCGT 白点/灰阶修正和 `3 × 3` ICC 多色矩阵。保存后有 20 秒确认时间：
+
+- “保留”：保存当前 ICC 和配置。
+- “立即恢复”：恢复之前的 ICC、GPU LUT 和可选硬件亮度。
+- 无操作：倒计时结束后自动恢复。
+
+可选 DDC 调整只写亮度，不写对比度和 RGB Gain。详细原理、隐私和限制见
+[iPhone 摄像头辅助匹配](iphone-camera-calibration.md)。
+
 ## 使用实体校色仪
 
 1. 安装 ArgyllCMS。

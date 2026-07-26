@@ -12,6 +12,33 @@
 - 收集更多显示器、扩展坞和 Intel Mac 的实机兼容性报告。
 - 建立正式签名、公证和 GitHub Release 流程。
 
+## [0.8.0] - 2026-07-26
+
+### Added
+
+- macOS Continuity Camera 辅助白点、灰阶和多色色块匹配。
+- 参考 Mac 内建屏与外接显示器的顺序测量状态机、自动稳定、锁定曝光和质量重试。
+- 10 色块相机协议、帧聚合、质量评分、Gamma/亮度估计与正则化 `3 × 3` RGB 矩阵解算。
+- 相机修正写入 ICC `rXYZ/gXYZ/bXYZ`、`3 × 256` VCGT 和私有 `dtcm` 元数据标签。
+- iOS 16+ `DisplayTuneCamera` TrueDepth 配套应用、六位码配对和加密
+  MultipeerConnectivity 样本传输。
+- iPhone 相机校准结果预览、可选 DDC 硬件亮度调整和 20 秒自动回滚。
+- `DisplayTuneCameraChecks` 以及有完整 Xcode 时的 iOS Simulator 构建检查。
+- 中英文 README 和完整 iPhone 摄像头使用、隐私、限制及问题排查文档。
+
+### Changed
+
+- 校色窗口增加“iPhone 摄像头”页，主菜单入口改为“显示器校准”。
+- 应用包增加相机、Continuity Camera、本地网络和 Bonjour 权限声明。
+- 相机辅助匹配只允许自动写 DDC 亮度，不自动修改对比度或 RGB Gain。
+- 版本提升到 `0.8.0`，Build `13`。
+
+### Safety
+
+- 相机测量质量差时拒绝保存；矩阵修正限制在接近单位矩阵的保守范围。
+- 保存相机 ICC 前备份原文件和每屏配置，取消、超时、窗口关闭或退出时恢复。
+- iPhone 配套应用不保存照片或视频，只传输数值样本；会话要求加密和六位配对码。
+
 ## [0.7.1] - 2026-07-23
 
 ### Added

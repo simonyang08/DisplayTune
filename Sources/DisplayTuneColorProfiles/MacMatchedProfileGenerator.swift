@@ -441,9 +441,15 @@ public enum MacMatchedProfileGenerator {
             return nil
         }
 
-        for signature in ["rXYZ", "gXYZ", "bXYZ"] {
-            guard copiedTag(signature, from: generated) == copiedTag(signature, from: factory) else {
-                return nil
+        let hasCameraMatrix = ColorSyncProfileContainsTag(
+            generated,
+            CameraProfileCorrection.markerSignature as CFString
+        )
+        if !hasCameraMatrix {
+            for signature in ["rXYZ", "gXYZ", "bXYZ"] {
+                guard copiedTag(signature, from: generated) == copiedTag(signature, from: factory) else {
+                    return nil
+                }
             }
         }
         for signature in ["rTRC", "gTRC", "bTRC"] {

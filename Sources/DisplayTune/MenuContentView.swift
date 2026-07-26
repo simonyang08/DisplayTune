@@ -36,6 +36,10 @@ struct MenuContentView: View {
                     }
                     .padding(16)
                 }
+                .disabled(
+                    manager.isCameraCalibrationSessionActive
+                        || manager.cameraCalibrationRollbackSecondsRemaining != nil
+                )
                 .scrollIndicators(.hidden)
 
                 if manager.hasPendingResolutionChange {
@@ -117,7 +121,7 @@ struct MenuContentView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 7) {
-                        Text("自动寻色")
+                        Text("显示器校准")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(.white)
                         Text("新功能")
@@ -128,7 +132,7 @@ struct MenuContentView: View {
                             .background(Color.accentMint)
                             .clipShape(Capsule())
                     }
-                    Text("自动扫描 RGB、亮度与 Gamma · 合适时一键停止")
+                    Text("视觉寻色 · iPhone 摄像头匹配 · 实体校色仪")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.72))
                 }
@@ -197,7 +201,7 @@ struct MenuContentView: View {
                     .frame(width: 30, height: 30)
             }
             .buttonStyle(IconButtonStyle())
-            .help("打开自动寻色")
+            .help("打开显示器校准")
 
             Button {
                 manager.refreshDisplays()

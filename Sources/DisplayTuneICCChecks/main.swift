@@ -1,4 +1,5 @@
 import ColorSync
+import DisplayTuneCameraProtocol
 import DisplayTuneColorProfiles
 import Foundation
 
@@ -231,6 +232,71 @@ let ensuredAppleDisplayP3Profile = try openProfile(
 require(
     tag("vcgt", in: ensuredAppleDisplayP3Profile) == visualTag,
     "Apple Display P3 refresh preserves a confirmed visual calibration"
+)
+
+let cameraSolution = CameraCalibrationSolution(
+    visualCalibration: CameraVisualCalibration(
+        red: 0.96,
+        green: 1,
+        blue: 1.08,
+        luminance: 0.92,
+        gamma: 1.04
+    ),
+    colorMatrix: CameraColorMatrix(
+        1.04, -0.025, -0.015,
+        -0.015, 1.03, -0.015,
+        0.005, -0.03, 1.025
+    ),
+    luminanceRatio: 0.92,
+    residualError: 0.018,
+    confidence: 0.91,
+    measurementCount: 10
+)
+let beforeCameraColorants = [
+    tag("rXYZ", in: adjustedProfile),
+    tag("gXYZ", in: adjustedProfile),
+    tag("bXYZ", in: adjustedProfile),
+]
+let cameraCorrected = try CameraProfileCorrection.apply(
+    profileURL: result.url,
+    solution: cameraSolution
+)
+require(
+    cameraCorrected.isVerified,
+    "camera matrix-corrected ICC passes ColorSync verification"
+)
+let cameraProfile = try openProfile(cameraCorrected.url)
+require(
+    tag("dtcm", in: cameraProfile) != nil,
+    "camera-corrected ICC stores a private DisplayTune matrix marker"
+)
+require(
+    [
+        tag("rXYZ", in: cameraProfile),
+        tag("gXYZ", in: cameraProfile),
+        tag("bXYZ", in: cameraProfile),
+    ] != beforeCameraColorants,
+    "camera correction updates the display matrix colorant tags"
+)
+require(
+    tag("vcgt", in: cameraProfile)
+        == MacMatchedProfileGenerator.vcgtTableTag(
+            calibration: VisualMatchCalibration(
+                camera: cameraSolution.visualCalibration
+            )
+        ),
+    "camera correction stores white-point and gray-scale calibration in VCGT"
+)
+let ensuredAfterCameraCorrection = try MacMatchedProfileGenerator.ensureGenerated(
+    factoryProfileURL: systemSRGBURL,
+    displayName: "VG2481-4K",
+    outputDirectory: outputDirectory
+)
+let ensuredCameraProfile = try openProfile(ensuredAfterCameraCorrection.url)
+require(
+    tag("dtcm", in: ensuredCameraProfile) == tag("dtcm", in: cameraProfile)
+        && tag("rXYZ", in: ensuredCameraProfile) == tag("rXYZ", in: cameraProfile),
+    "profile refresh preserves a confirmed camera matrix calibration"
 )
 
 let autoTuneAnchor = VisualMatchCalibration(

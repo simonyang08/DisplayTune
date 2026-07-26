@@ -1,5 +1,6 @@
 import ColorSync
 import CoreGraphics
+import DisplayTuneCameraProtocol
 import DisplayTuneColorProfiles
 import DisplayTuneCore
 import Foundation
@@ -251,6 +252,40 @@ enum ColorProfileManager {
         default:
             throw CocoaError(.featureUnsupported)
         }
+        return descriptor
+    }
+
+    static func saveCameraCalibration(
+        _ solution: CameraCalibrationSolution,
+        displayID: CGDirectDisplayID,
+        displayName: String,
+        targetKind: ColorProfileDescriptor.Kind
+    ) throws -> ColorProfileDescriptor {
+        let descriptor: ColorProfileDescriptor
+        switch targetKind {
+        case .appleDisplayP3:
+            descriptor = try ensureAppleDisplayP3Profile(
+                displayName: displayName
+            )
+        case .sRGBTarget:
+            descriptor = try ensureSRGBTargetProfile(
+                displayName: displayName
+            )
+        case .macMatched:
+            descriptor = try ensureMacMatchedProfile(
+                displayID: displayID,
+                displayName: displayName
+            )
+        default:
+            throw CocoaError(.featureUnsupported)
+        }
+        guard let url = descriptor.url else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        _ = try CameraProfileCorrection.apply(
+            profileURL: url,
+            solution: solution
+        )
         return descriptor
     }
 
